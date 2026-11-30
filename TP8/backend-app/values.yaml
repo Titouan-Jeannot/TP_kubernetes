@@ -1,0 +1,40 @@
+
+# Nombre de Pods
+replicaCount: 3
+
+# Image Docker de l'application
+image:
+  repository: hugosmn5/backend-3-tier
+  tag: "1.1"
+  pullPolicy: IfNotPresent
+
+# Configuration du Service Kubernetes
+service:
+  type: ClusterIP
+  port: 5000
+
+# Port sur lequel écoute le conteneur
+containerPort: 5000
+
+# Variables d'environnement
+env:
+  DB: reviews
+
+# Ressources du conteneur
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+# Configuration PostgreSQL via CloudNativePG
+postgresql:
+  cluster:
+    instances: 1
+    storage:
+      size: "1Gi"
+    initdb:
+      database: reviews
+      owner: admin

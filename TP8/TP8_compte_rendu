@@ -1,0 +1,79 @@
+# TP8 — Autoscaling avec le Horizontal Pod Autoscaler
+
+## 1. Ma procédure
+
+J'ai commencé par reprendre le chart Helm du TP7 afin de redéployer le backend et PostgreSQL via CloudNativePG.
+
+J'ai modifié `values.yaml` pour définir 3 replicas et ajouter les requests et limits :
+
+```yaml
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+```
+
+Dans le template du Deployment, j'ai également configuré des readiness et liveness probes TCP sur le port 5000, ainsi qu'une stratégie RollingUpdate avec `maxSurge: 1` et `maxUnavailable: 0`.
+
+Après validation avec `helm lint`, j'ai installé le chart avec `helm install ma-release ./TP8/backend-app`. Les trois Pods backend étaient disponibles et le cluster PostgreSQL était sain.
+
+J'ai vérifié que Metrics Server fonctionnait avec `kubectl top pods`, puis créé un HPA dans `TP8/hpa.yaml`, configuré avec un minimum de 3 replicas, un maximum de 10 et un objectif de 70 % du CPU demandé.
+
+```bash
+kubectl apply -f TP8/hpa.yaml
+kubectl get hpa
+```
+
+Au repos, le HPA affichait `cpu: 1%/70%`, avec 3 replicas.
+
+Pour générer de la charge, j'ai lancé un Pod BusyBox envoyant continuellement des requêtes HTTP au Service backend :
+
+```bash
+kubectl run load-generator \
+  --image=busybox:1.36 \
+  --restart=Never \
+  -- /bin/sh -c 'while true; do wget -q -O /dev/null http://ma-release-backend-app-backend:5000/; done'
+```
+
+J'ai observé le comportement du HPA et des Pods dans deux terminaux :
+
+```bash
+kubectl get hpa backend-hpa --watch
+kubectl get pods -l app.kubernetes.io/instance=ma-release --watch
+```
+
+Sous charge, l'utilisation CPU est montée jusqu'à **173 %** et Kubernetes a automatiquement augmenté le nombre de replicas de **3 à 4, puis à 8**. Les nouveaux Pods sont progressivement devenus `Running` et `Ready`.
+
+J'ai ensuite supprimé le générateur :
+
+```bash
+kubectl delete pod load-generator
+```
+
+Après la diminution de la charge et la période de stabilisation, le HPA est revenu à **3 replicas**, avec une utilisation CPU d'environ **1 %**.
+
+Enfin, j'ai nettoyé les ressources du TP :
+
+```bash
+kubectl delete hpa backend-hpa
+helm uninstall ma-release
+```
+
+J'ai vérifié que le HPA et la release Helm avaient disparu, sans supprimer les ressources des autres TP ni mon environnement VS Code.
+
+## 2. Mes difficultés éventuelles
+
+Juste après sa création, le HPA affichait également `cpu: <unknown>/70%`, le temps de récupérer les métriques. Il a ensuite correctement affiché l'utilisation CPU.
+
+## 3. Mes remarques
+
+Les **requests** définissent les ressources prises en compte par Kubernetes pour planifier les Pods et servent de référence au calcul du pourcentage CPU utilisé par le HPA. Les **limits** permettent de plafonner la consommation des conteneurs.
+
+Les **readiness probes** déterminent si les Pods peuvent recevoir du trafic, tandis que les **liveness probes** permettent de redémarrer les conteneurs en cas d'échec répété. Les probes TCP utilisées ici vérifient que le port du backend accepte les connexions, mais pas le bon fonctionnement de PostgreSQL.
+
+Le HPA compare la consommation CPU moyenne des Pods à la cible définie et ajuste automatiquement le nombre de replicas dans les limites configurées.
+
+Lors de mon test, le scale-up a bien fonctionné : le HPA a ajouté plusieurs Pods pour faire face à l'augmentation du CPU. Après l'arrêt de la charge, il est revenu à trois replicas, avec une période de stabilisation évitant des variations trop fréquentes.
