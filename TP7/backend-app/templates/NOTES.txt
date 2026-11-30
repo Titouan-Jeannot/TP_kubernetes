@@ -1,0 +1,13 @@
+
+Backend de l'application 3-tier déployé avec Helm.
+
+Release : {{ .Release.Name }}
+Namespace : {{ .Release.Namespace }}
+
+Pour vérifier le déploiement :
+
+  kubectl get deployments,pods,services
+
+Pour consulter les logs du backend :
+
+  kubectl logs deployment/{{ include "backend-app.fullname" . }}-backend
